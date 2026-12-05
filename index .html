@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Roster Manager</title>
+
+  <style>
+    body {
+      font: 13px system-ui, sans-serif;
+      margin: 0;
+      background: #f5f6f8;
+      color: #1c1f26;
+    }
+
+    header {
+      background: #1f2a44;
+      color: #fff;
+      padding: 10px 16px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    header h1 {
+      font-size: 16px;
+      margin: 0 12px 0 0;
+    }
+
+    main {
+      padding: 12px 16px;
+    }
+
+    button, select, input, textarea {
+      font: inherit;
+      padding: 5px 8px;
+      border: 1px solid #bbb;
+      border-radius: 5px;
+    }
+
+    button {
+      background: #2f6fed;
+      color: #fff;
+      border: 0;
+      cursor: pointer;
+    }
+
+    button.small {
+      padding: 2px 6px;
+      font-size: 12px;
+      margin: 0 2px;
+    }
+
+    button.grey {
+      background: #e5e7ee;
+      color: #222;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px #0002;
+    }
+
+    .kpi span {
+      display: inline-block;
+      margin-right: 16px;
+      font-weight: 600;
+    }
+
+    .table-wrap {
+      overflow: auto;
+      max-height: 62vh;
+    }
+
+    table {
+      border-collapse: collapse;
+    }
+
+    td, th {
+      border: 1px solid #e1e3ea;
+      padding: 2px 4px;
+      text-align: center;
+      font-size: 11px;
+      min-width: 26px;
+      white-space: nowrap;
+    }
+
+    th {
+      background: #eef0f5;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+
+    td.name-cell {
+      text-align: left;
+      position: sticky;
+      left: 0;
+      background: #fff;
+      min-width: 230px;
+      z-index: 1;
+    }
+
+    /* Roster cell colours (class name = status code) */
+    .W  { background: #e8f6ec; cursor: pointer; }
+    .WO { background: #fff3c4; cursor: pointer; }
+    .L  { background: #ffd3d3; cursor: pointer; }
+    .C  { background: #dcd9ff; cursor: pointer; }
+    .H  { background: #d8eefb; }
+    .SO { background: #eee; color: #888; }
+
+    /* Coverage cell colours */
+    .ok     { background: #c8ecd1; }
+    .bad    { background: #ff9d9d; font-weight: 700; }
+    .closed { background: #eee; color: #aaa; }
+
+    /* Conflict messages */
+    .err {
+      border-left: 4px solid #d33;
+      padding: 4px 8px;
+      margin: 4px 0;
+      background: #fff5f5;
+    }
+
+    .warn {
+      border-left: 4px solid #e90;
+      padding: 4px 8px;
+      margin: 4px 0;
+      background: #fffaf0;
+    }
+
+    textarea {
+      width: 100%;
+      height: 320px;
+      font-family: monospace;
+      box-sizing: border-box;
+    }
+
+    small {
+      color: #667;
+    }
+  </style>
+</head>
+
+<body>
+
+  <!-- Top bar: month, generate, views, export, config -->
+  <header>
+    <h1>📅 Smart Roster Manager</h1>
+
+    <input type="month" id="month" value="2026-12" onchange="generateRoster()">
+    <button onclick="generateRoster()">Generate roster</button>
+
+    <select id="viewMode" onchange="updateFilter()">
+      <option value="company">Company view</option>
+      <option value="pod">Pod view</option>
+      <option value="brand">Brand view</option>
+      <option value="process">Process view</option>
+      <option value="employee">Employee view</option>
+    </select>
+    <select id="filter" onchange="render()" style="display: none;"></select>
+
+    <button class="grey" onclick="exportCSV()">Export CSV</button>
+    <button class="grey" onclick="toggleConfig()">Edit data &amp; rules</button>
+  </header>
+
+  <main>
+
+    <!-- Summary numbers -->
+    <div class="card kpi" id="kpi"></div>
+
+    <!-- Roster table + coverage rows -->
+    <div class="card">
+      <div class="table-wrap" id="grid"></div>
+      <small>
+        Legend: · working | WO weekly off | L leave | C comp-off |
+        H public holiday (all processes closed) | SO Sunday off (processes closed).
+        <b>Click any cell to edit</b> (· → WO → L → C); validation re-runs instantly.
+      </small>
+    </div>
+
+    <!-- Change demo -->
+    <div class="card">
+      <b>🔄 Change demo:</b> approve a leave after roster is generated
+      <select id="leaveEmployee"></select>
+      <input type="date" id="leaveDate" value="2026-12-09">
+      <button onclick="addLeave()">Add leave &amp; check impact</button>
+      <div id="log" style="margin-top: 6px;"></div>
+    </div>
+
+    <!-- Conflict list -->
+    <div class="card">
+      <b>Conflicts</b> (red = mandatory coverage/rules, orange = warnings)
+      <label>
+        <input type="checkbox" id="showPrefs" onchange="render()"> show preference warnings
+      </label>
+      <div id="issues"></div>
+    </div>
+
+    <!-- Data editor (hidden by default) -->
+    <div class="card" id="config" style="display: none;">
+      <b>Data &amp; rules (JSON)</b> – add/edit/remove employees, brands, processes, pods,
+      holidays, min staff (<code>min</code>, <code>minDow</code>), calendar
+      (<code>cal</code>: A = 365 days, B = all days except holidays, C = no Sundays/holidays).
+      No code change needed.
+      <textarea id="json"></textarea>
+      <br>
+      <button onclick="applyJson()">Apply &amp; regenerate</button>
+      <button class="grey" onclick="resetData()">Reset sample data</button>
+    </div>
+
+    <details class="card">
+      <summary><b>Assumptions</b></summary>
+      <ul>
+        <li>Every employee needs 1 weekly off per Mon–Sun week (unless Sunday is already a closed day for all their processes).</li>
+        <li>Coverage = employees assigned to the process who are working that day (+ assigned cover staff). Required staff = <code>min</code>, or <code>minDow</code> for specific weekdays.</li>
+        <li>Mandatory: coverage, one off per week. Preferences (preferred off day, max 6 days in a row) are warnings only.</li>
+        <li>Generator is greedy: scarcest employees first, each weekly off placed on the day that causes the fewest coverage gaps, then preferred day, then spread across the team. Unresolvable gaps are flagged, never hidden.</li>
+      </ul>
+    </details>
+
+  </main>
+
+  <script>
+    // =====================================================
+    //  1. SAMPLE DATA
+    //  cal: A = 365 days | B = all days except holidays | C = no Sundays/holidays
+    // =====================================================
+
+    const FIRST_NAMES = (
+      'Aarav,Diya,Rohan,Meera,Kabir,Isha,Vivaan,Anaya,Arjun,Saanvi,Reyansh,Kiara,' +
+      'Aditya,Myra,Dev,Navya,Karan,Tara,Ishaan,Riya,Yash,Pooja,Neil,Sneha,Om,Priya,' +
+      'Raj,Ananya,Sahil,Kavya,Nikhil'
+    ).split(',');
+
+    const SINGLE_BRANDS = (
+      'Zuri,Nova,Kaya,Bloom,Urbano,Glow,Veda,Pure,Mint,Oak,Luna,Spice,Aura,' +
+      'Terra,Fable,Kora,Nest,Jivi'
+    ).split(',');
+
+    // Brands with more than one employee: [brand, processes, employees' process indexes]
+    const MULTI_BRANDS = [
+      ['Velvet', [['CS', 'A'], ['ACC', 'B'], ['NDR', 'C']], [[0], [1], [2]]],
+      ['Arka', [['CS', 'B'], ['ACC', 'B']], [[0], [0, 1]]],
+      ['Pepper', [['CS', 'A', 1, { 6: 2 }], ['RET', 'B']], [[0], [0, 1]]],
+      ['Sutra', [['CS', 'C'], ['NDR', 'C'], ['ACC', 'C']], [[0], [1, 2], [0, 2]]],
+      ['Wrap', [['CS', 'B'], ['RET', 'B']], [[0], [0], [1]]]
+    ];
+
+    function createSampleData() {
+      const procs = [];
+      const emps = [];
+      let count = 0;
+
+      function addProcess(brand, name, cal, min, minDow) {
+        procs.push({ id: brand + '|' + name, brand, name, cal, min, minDow: minDow || {} });
+      }
+
+      function addEmployee(podNumber, assign) {
+        emps.push({
+          id: 'E' + (count + 1),
+          name: FIRST_NAMES[count],
+          pod: 'P' + podNumber,
+          pref: [0, 1, 3, 2, 6, 4][count % 6],   // preferred weekly-off day (0 = Sunday)
+          assign: assign,
+          leaves: [],
+          comp: []
+        });
+        count++;
+      }
+
+      // Brands with ONE employee handling every process
+      SINGLE_BRANDS.forEach((brand, i) => {
+        const cal = i % 5 === 0 ? 'A' : (i % 2 ? 'B' : 'C');
+        const processNames = i % 3 === 2 ? ['CS', 'RET'] : ['CS', 'ACC', 'NDR'];
+
+        processNames.forEach(name => addProcess(brand, name, cal, 1));
+        addEmployee(i % 4, processNames.map(name => brand + '|' + name));
+      });
+
+      // Brands with 2-3 employees
+      MULTI_BRANDS.forEach(([brand, processes, employeePlan], j) => {
+        processes.forEach(p => addProcess(brand, p[0], p[1], p[2] || 1, p[3]));
+
+        employeePlan.forEach(indexes => {
+          addEmployee((18 + j) % 4, indexes.map(x => brand + '|' + processes[x][0]));
+        });
+      });
+
+      // A couple of ready-made leave / comp-off examples
+      emps[5].leaves = ['2026-12-08'];
+      emps[2].comp = ['2026-12-18'];
+
+      return {
+        pods: [
+          { id: 'P0', name: 'Alpha', lead: 'Sana Khan' },
+          { id: 'P1', name: 'Beta', lead: 'Imran Ali' },
+          { id: 'P2', name: 'Gamma', lead: 'Neha Rao' },
+          { id: 'P3', name: 'Delta', lead: 'Vikram Shah' }
+        ],
+        holidays: ['2026-12-25', '2027-01-01', '2027-01-26'],
+        procs,
+        emps
+      };
+    }
+
+
+    // =====================================================
+    //  2. GLOBAL STATE
+    // =====================================================
+
+    let data = createSampleData();
+    let roster = {};          // roster[employeeId][date] = W / WO / L / C / H / SO
+    let covers = {};          // covers['Brand|Process|date'] = [employeeIds covering]
+    let days = [];            // days of the selected month
+    let issues = [];          // conflicts found by validate()
+    let fixActions = [];      // functions behind the fix buttons
+
+    const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+    const byId = id => document.getElementById(id);
+    const getEmployee = id => data.emps.find(e => e.id === id);
+    const getProcess = id => data.procs.find(p => p.id === id);
+
+
+    // =====================================================
+    //  3. HELPER FUNCTIONS
+    // =====================================================
+
+    // All days of the selected month
+    function getDays() {
+      const [year, month] = byId('month').value.split('-').map(Number);
+      const totalDays = new Date(year, month, 0).getDate();
+
+      return [...Array(totalDays)].map((_, i) => {
+        const date = new Date(Date.UTC(year, month - 1, i + 1));
+        return {
+          date: date.toISOString().slice(0, 10),
+          weekday: date.getUTCDay(),
+          dayNumber: i + 1
+        };
+      });
+    }
+
+    // Is this process running on this day? (brand calendar)
+    function isOpen(proc, day) {
+      const isHoliday = data.holidays.includes(day.date);
+
+      if (proc.cal === 'A') return true;                              // 365 days
+      if (isHoliday) return false;                                    // B and C close on holidays
+      return proc.cal === 'B' || day.weekday !== 0;                   // C also closes on Sunday
+    }
+
+    // Minimum staff needed for this process on this day
+    function requiredStaff(proc, day) {
+      return (proc.minDow && proc.minDow[day.weekday]) || proc.min;
+    }
+
+    // Starting status of an employee for a day (before weekly offs)
+    function baseStatus(emp, day) {
+      if (emp.leaves.includes(day.date)) return 'L';
+      if (emp.comp.includes(day.date)) return 'C';
+
+      const anyProcessOpen = emp.assign.map(getProcess).some(proc => isOpen(proc, day));
+      if (anyProcessOpen) return 'W';
+
+      return data.holidays.includes(day.date) ? 'H' : 'SO';
+    }
+
+    // How many people are working for this process on this day (own staff + cover)
+    function countStaff(proc, day) {
+      const ownStaff = data.emps.filter(
+        e => e.assign.includes(proc.id) && roster[e.id][day.date] === 'W'
+      ).length;
+
+      const coverIds = covers[proc.id + '|' + day.date] || [];
+      const coverStaff = coverIds.filter(
+        id => roster[id][day.date] === 'W' && !getEmployee(id).assign.includes(proc.id)
+      ).length;
+
+      return ownStaff + coverStaff;
+    }
+
+    // Monday-to-Sunday chunks of the month
+    function getWeeks() {
+      const weeks = [];
+      days.forEach(day => {
+        if (!weeks.length || day.weekday === 1) weeks.push([]);
+        weeks[weeks.length - 1].push(day);
+      });
+      return weeks;
+    }
+
+    // Pod of the first employee on a process (used to prefer same-pod backups)
+    function podOfProcess(proc) {
+      const owner = data.emps.find(e => e.assign.includes(proc.id));
+      return owner ? owner.pod : undefined;
+    }
+
+
+    // =====================================================
+    //  4. ROSTER GENERATION
+    // =====================================================
+
+    function generateRoster() {
+      days = getDays();
+      roster = {};
+      covers = {};
+
+      // Step 1: everyone starts as working / leave / comp-off / closed
+      data.emps.forEach(emp => {
+        roster[emp.id] = {};
+        days.forEach(day => {
+          roster[emp.id][day.date] = baseStatus(emp, day);
+        });
+      });
+
+      // Step 2: handle employees with the fewest teammates first
+      const staffOnProcess = procId => data.emps.filter(e => e.assign.includes(procId)).length;
+      const order = [...data.emps].sort(
+        (a, b) => Math.min(...a.assign.map(staffOnProcess)) - Math.min(...b.assign.map(staffOnProcess))
+      );
+
+      // Step 3: give each employee one weekly off per week
+      getWeeks().forEach(week => {
+        if (week.length < 4) return;   // skip very short weeks at month edges
+
+        order.forEach(emp => {
+          const alreadyHasOff = week.some(day => ['SO', 'WO'].includes(roster[emp.id][day.date]));
+          if (alreadyHasOff) return;
+
+          let bestDay = null;
+          let bestScore = Infinity;
+
+          week.filter(day => roster[emp.id][day.date] === 'W').forEach(day => {
+            // Try the off day and count the coverage gaps it would create
+            roster[emp.id][day.date] = 'WO';
+
+            let gaps = 0;
+            emp.assign.map(getProcess).forEach(proc => {
+              if (isOpen(proc, day)) {
+                gaps += Math.max(0, requiredStaff(proc, day) - countStaff(proc, day));
+              }
+            });
+
+            const offsAlreadyThatDay = data.emps.filter(x => roster[x.id][day.date] === 'WO').length;
+            const preferencePenalty = day.weekday === emp.pref ? 0 : 10;
+            const score = gaps * 100 + preferencePenalty + offsAlreadyThatDay;
+
+            roster[emp.id][day.date] = 'W';   // undo the trial
+
+            if (score < bestScore) {
+              bestScore = score;
+              bestDay = day;
+            }
+          });
+
+          if (bestDay) roster[emp.id][bestDay.date] = 'WO';
+        });
+      });
+
+      // Step 4: fill the remaining gaps with backup staff
+      const coverCount = autoCover();
+      showLog(
+        coverCount
+          ? `<small>🤝 Auto-assigned ${coverCount} backup cover(s) for weekly-off gaps (marked * in coverage rows). Max 8 covers per person per month. Remaining red errors need a manager decision.</small>`
+          : ''
+      );
+
+      validate();
+      render();
+    }
+
+    // Assign backup staff (same pod first, least-used first) wherever coverage is short
+    function autoCover() {
+      let total = 0;
+      const coverLoad = {};   // how many covers each person already has
+
+      data.procs.forEach(proc => {
+        days.forEach(day => {
+          if (!isOpen(proc, day)) return;
+
+          const key = proc.id + '|' + day.date;
+          const pod = podOfProcess(proc);
+
+          while (countStaff(proc, day) < requiredStaff(proc, day)) {
+            const candidate = data.emps
+              .filter(e =>
+                !e.assign.includes(proc.id) &&
+                roster[e.id][day.date] === 'W' &&
+                !(covers[key] || []).includes(e.id) &&
+                (coverLoad[e.id] || 0) < 8
+              )
+              .sort((a, b) =>
+                (b.pod === pod) - (a.pod === pod) ||
+                (coverLoad[a.id] || 0) - (coverLoad[b.id] || 0)
+              )[0];
+
+            if (!candidate) break;   // nobody available, leave the gap for the manager
+
+            (covers[key] = covers[key] || []).push(candidate.id);
+            coverLoad[candidate.id] = (coverLoad[candidate.id] || 0) + 1;
+            total++;
+          }
+        });
+      });
+
+      return total;
+    }
+
+    function showLog(html) {
+      byId('log').innerHTML = html;
+    }
+
+
+    // =====================================================
+    //  5. VALIDATION (conflict detection)
+    // =====================================================
+
+    function validate() {
+      issues = [];
+
+      // Mandatory: coverage gaps
+      data.procs.forEach(proc => {
+        days.forEach(day => {
+          if (!isOpen(proc, day)) return;
+
+          const working = countStaff(proc, day);
+          const needed = requiredStaff(proc, day);
+
+          if (working < needed) {
+            issues.push({
+              key: 'GAP|' + proc.id + '|' + day.date,
+              type: 'err',
+              proc: proc,
+              day: day,
+              message: `<b>Coverage gap:</b> ${proc.brand} · ${proc.name} on ${day.date} (${WEEKDAYS[day.weekday]}) has ${working}/${needed} staff working.`
+            });
+          }
+        });
+      });
+
+      // Per-employee checks
+      data.emps.forEach(emp => {
+        // Warning: 7 or more working days in a row
+        let streak = 0;
+        days.forEach(day => {
+          streak = roster[emp.id][day.date] === 'W' ? streak + 1 : 0;
+
+          if (streak === 7) {
+            issues.push({
+              key: 'RUN|' + emp.id + '|' + day.date,
+              type: 'warn',
+              message: `${emp.name} works 7+ days in a row up to ${day.date}.`
+            });
+          }
+        });
+
+        getWeeks().forEach(week => {
+          if (week.length < 7) return;   // only check full weeks
+
+          // Mandatory: at least one day off every week
+          const hasAnyOff = week.some(day => roster[emp.id][day.date] !== 'W');
+          if (!hasAnyOff) {
+            issues.push({
+              key: 'NOOFF|' + emp.id + '|' + week[0].date,
+              type: 'err',
+              message: `<b>Rule broken:</b> ${emp.name} has no off day in week starting ${week[0].date}.`
+            });
+          }
+
+          // Preference: weekly off not on the preferred day
+          const offDay = week.find(day => roster[emp.id][day.date] === 'WO');
+          if (offDay && offDay.weekday !== emp.pref) {
+            issues.push({
+              key: 'PREF|' + emp.id + '|' + week[0].date,
+              type: 'warn',
+              pref: true,
+              message: `${emp.name}: preferred off (${WEEKDAYS[emp.pref]}) not honoured, off on ${offDay.date} (${WEEKDAYS[offDay.weekday]}).`
+            });
+          }
+        });
+      });
+
+      // Mandatory: cover person must actually be working that day
+      Object.entries(covers).forEach(([key, ids]) => {
+        const date = key.slice(-10);
+        ids.forEach(id => {
+          if (roster[id][date] !== 'W') {
+            issues.push({
+              key: 'COV|' + id + key,
+              type: 'err',
+              message: `<b>Invalid cover:</b> ${getEmployee(id).name} is not working on ${date} but is set as cover for ${key.slice(0, -11)}.`
+            });
+          }
+        });
+      });
+    }
+
+    // Suggested fixes for one coverage gap
+    function getFixes(issue) {
+      const { proc, day } = issue;
+      const key = proc.id + '|' + day.date;
+      const pod = podOfProcess(proc);
+      const fixes = [];
+
+      // Option 1: cancel the weekly off of someone already on this process
+      data.emps
+        .filter(e => e.assign.includes(proc.id) && roster[e.id][day.date] === 'WO')
+        .forEach(e => {
+          fixes.push({
+            label: `Cancel ${e.name}'s weekly off`,
+            action: () => { roster[e.id][day.date] = 'W'; }
+          });
+        });
+
+      // Option 2: use a working person from another process as cover (top 3, same pod first)
+      data.emps
+        .filter(e =>
+          !e.assign.includes(proc.id) &&
+          roster[e.id][day.date] === 'W' &&
+          !(covers[key] || []).includes(e.id)
+        )
+        .sort((a, b) => (b.pod === pod) - (a.pod === pod))
+        .slice(0, 3)
+        .forEach(e => {
+          fixes.push({
+            label: `Cover: ${e.name} (${e.pod}${e.pod === pod ? ', same pod' : ''})`,
+            action: () => { (covers[key] = covers[key] || []).push(e.id); }
+          });
+        });
+
+      return fixes;
+    }
+
+    function applyFix(index) {
+      fixActions[index]();
+      validate();
+      render();
+    }
+
+
+    // =====================================================
+    //  6. VIEWS AND RENDERING
+    // =====================================================
+
+    // Employees to show for the selected view
+    function getShownEmployees() {
+      const mode = byId('viewMode').value;
+      const selected = byId('filter').value;
+
+      return data.emps.filter(emp => {
+        if (mode === 'company') return true;
+        if (mode === 'pod') return emp.pod === selected;
+        if (mode === 'brand') return emp.assign.some(a => getProcess(a).brand === selected);
+        if (mode === 'process') return emp.assign.includes(selected);
+        if (mode === 'employee') return emp.id === selected;
+        return false;
+      });
+    }
+
+    // Fill the second dropdown depending on the selected view
+    function updateFilter() {
+      const mode = byId('viewMode').value;
+      let options = [];
+
+      if (mode === 'pod') {
+        options = data.pods.map(p => [p.id, `${p.name} (lead: ${p.lead})`]);
+      }
+      if (mode === 'brand') {
+        options = [...new Set(data.procs.map(p => p.brand))].map(b => [b, b]);
+      }
+      if (mode === 'process') {
+        options = data.procs.map(p => [p.id, `${p.brand} · ${p.name}`]);
+      }
+      if (mode === 'employee') {
+        options = data.emps.map(e => [e.id, e.name]);
+      }
+
+      byId('filter').innerHTML = options
+        .map(([value, label]) => `<option value="${value}">${label}</option>`)
+        .join('');
+      byId('filter').style.display = options.length ? '' : 'none';
+
+      render();
+    }
+
+    function render() {
+      if (!days.length) return;
+
+      const shownEmployees = getShownEmployees();
+      const shownProcesses = [...new Set(shownEmployees.flatMap(e => e.assign))]
+        .map(getProcess)
+        .filter(Boolean);
+
+      // Table header (dates)
+      const headerRow = '<tr><th>Employee</th>' + days.map(day =>
+        `<th title="${day.date}"${data.holidays.includes(day.date) ? ' class="H"' : ''}>${day.dayNumber}<br>${WEEKDAYS[day.weekday]}</th>`
+      ).join('') + '</tr>';
+
+      // One row per employee
+      const employeeRows = shownEmployees.map(emp => {
+        const label = emp.assign.map(a => a.replace('|', ':')).join(', ');
+
+        const cells = days.map(day => {
+          const s = roster[emp.id][day.date];
+          return `<td class="${s}" onclick="toggleStatus('${emp.id}','${day.date}')">${s === 'W' ? '·' : s}</td>`;
+        }).join('');
+
+        return `<tr><td class="name-cell"><b>${emp.name}</b> <small>${emp.pod} · ${label}</small></td>${cells}</tr>`;
+      }).join('');
+
+      // One coverage row per process
+      const calendarText = { A: '365 days', B: 'no holidays', C: 'no Sun/hol' };
+
+      const coverageRows = shownProcesses.map(proc => {
+        const cells = days.map(day => {
+          if (!isOpen(proc, day)) return '<td class="closed">–</td>';
+
+          const working = countStaff(proc, day);
+          const needed = requiredStaff(proc, day);
+          const coverNames = (covers[proc.id + '|' + day.date] || [])
+            .map(id => getEmployee(id).name)
+            .join(', ');
+
+          return `<td class="${working >= needed ? 'ok' : 'bad'}"${coverNames ? ` title="Cover: ${coverNames}"` : ''}>${working}/${needed}${coverNames ? '*' : ''}</td>`;
+        }).join('');
+
+        return `<tr><td class="name-cell"><b>${proc.brand}:${proc.name}</b> <small>${calendarText[proc.cal]} · min ${proc.min}</small></td>${cells}</tr>`;
+      }).join('');
+
+      byId('grid').innerHTML = `
+        <table>
+          ${headerRow}
+          ${employeeRows}
+          <tr><th colspan="${days.length + 1}">Coverage (working / required)</th></tr>
+          ${coverageRows}
+        </table>`;
+
+      renderIssues();
+    }
+
+    function renderIssues() {
+      fixActions = [];
+
+      const errors = issues.filter(i => i.type === 'err');
+      const warnings = issues.filter(i => i.type === 'warn' && (!i.pref || byId('showPrefs').checked));
+
+      byId('kpi').innerHTML = `
+        <span>👥 ${data.emps.length} employees</span>
+        <span>🏷️ ${new Set(data.procs.map(p => p.brand)).size} brands</span>
+        <span>⚙️ ${data.procs.length} processes</span>
+        <span style="color:#c22">⛔ ${errors.length} errors</span>
+        <span style="color:#b70">⚠ ${issues.filter(i => i.type === 'warn').length} warnings</span>`;
+
+      const allClear = errors.length
+        ? ''
+        : '<div class="ok" style="padding:6px">✅ No mandatory conflicts – roster can be published</div>';
+
+      const list = errors.concat(warnings).slice(0, 250).map(issue => {
+        let fixButtons = '';
+
+        if (issue.proc) {
+          fixButtons = getFixes(issue).map(fix => {
+            fixActions.push(fix.action);
+            return `<button class="small" onclick="applyFix(${fixActions.length - 1})">${fix.label}</button>`;
+          }).join('') || ' <i>No automatic fix – manager decision needed (arrange backup / change rule)</i>';
+        }
+
+        return `<div class="${issue.type}">${issue.message} ${fixButtons}</div>`;
+      }).join('');
+
+      byId('issues').innerHTML = allClear + list;
+    }
+
+
+    // =====================================================
+    //  7. USER ACTIONS
+    // =====================================================
+
+    // Click on a roster cell: W -> WO -> L -> C -> W
+    function toggleStatus(empId, date) {
+      const emp = getEmployee(empId);
+      const cycle = ['W', 'WO', 'L', 'C'];
+      const next = cycle[(cycle.indexOf(roster[empId][date]) + 1) % 4];
+
+      emp.leaves = emp.leaves.filter(d => d !== date);
+      emp.comp = emp.comp.filter(d => d !== date);
+      if (next === 'L') emp.leaves.push(date);
+      if (next === 'C') emp.comp.push(date);
+
+      roster[empId][date] = next;
+      validate();
+      render();
+    }
+
+    // Change demo: add a leave AFTER the roster exists and show the new problems
+    function addLeave() {
+      const emp = getEmployee(byId('leaveEmployee').value);
+      const date = byId('leaveDate').value;
+
+      if (!date || !roster[emp.id][date]) {
+        alert('Pick a date inside the generated month');
+        return;
+      }
+
+      const issueKeysBefore = new Set(issues.map(i => i.key));
+
+      if (!emp.leaves.includes(date)) emp.leaves.push(date);
+      roster[emp.id][date] = 'L';
+      validate();
+
+      const newErrors = issues.filter(i => !issueKeysBefore.has(i.key) && i.type === 'err');
+
+      showLog(
+        `<b>Leave added:</b> ${emp.name} on ${date}. ` +
+        (newErrors.length
+          ? `<span style="color:#c22">${newErrors.length} new problem(s):</span>` +
+            newErrors.map(i => `<div class="err">${i.message}</div>`).join('') +
+            'Use the fix buttons in the Conflicts list below.'
+          : '<span style="color:#093">No new coverage problems – remaining staff can cover.</span>')
+      );
+
+      render();
+    }
+
+    // Data editor
+    function toggleConfig() {
+      const box = byId('config');
+      box.style.display = box.style.display === 'none' ? '' : 'none';
+    }
+
+    function applyJson() {
+      try {
+        const newData = JSON.parse(byId('json').value);
+
+        if (!newData.emps || !newData.procs || !newData.pods || !newData.holidays) {
+          throw Error('JSON needs pods, holidays, procs, emps');
+        }
+
+        newData.emps.forEach(emp => {
+          emp.assign.forEach(procId => {
+            if (!newData.procs.find(p => p.id === procId)) {
+              throw Error(`${emp.name} has unknown process ${procId}`);
+            }
+          });
+        });
+
+        data = newData;
+        setup();
+      } catch (error) {
+        alert('Error: ' + error.message);
+      }
+    }
+
+    function resetData() {
+      data = createSampleData();
+      setup();
+    }
+
+    // Download the roster as a CSV file
+    function exportCSV() {
+      const rows = [['Employee', 'Pod', ...days.map(d => d.date)]].concat(
+        data.emps.map(emp => [emp.name, emp.pod, ...days.map(d => roster[emp.id][d.date])])
+      );
+
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(new Blob([rows.map(r => r.join(',')).join('\n')]));
+      link.download = 'roster.csv';
+      link.click();
+    }
+
+
+    // =====================================================
+    //  8. START
+    // =====================================================
+
+    function setup() {
+      byId('json').value = JSON.stringify(data, null, 1);
+
+      byId('leaveEmployee').innerHTML = data.emps.map(emp =>
+        `<option value="${emp.id}"${emp.id === 'E23' ? ' selected' : ''}>${emp.name} (${emp.assign.join(', ')})</option>`
+      ).join('');
+
+      generateRoster();
+      updateFilter();
+    }
+
+    setup();
+  </script>
+
+</body>
+
+</html>
