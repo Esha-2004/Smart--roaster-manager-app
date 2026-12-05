@@ -3,7 +3,7 @@
 A browser-based tool that helps an operations manager plan, generate, validate and edit monthly rosters across multiple brands, processes and pods. Built for the Datastraw Tech Internship Assessment.
 
 - **Live app:** smart-roaster-management-app.netlify.app
-- **Demo video:** 
+- **Demo video:** https://drive.google.com/file/d/1EoDXsS7FwbZs_0r6kYrRqKy5Gy9yv9QM/view?usp=sharing
 - **Author:** Esha Kanojia |  https://www.linkedin.com/in/ek24/
 
 ---
