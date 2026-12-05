@@ -83,27 +83,38 @@ Inside `index.html` the JavaScript is split into sections: sample data, global s
 # Tell Us How You Think
 
 **1. How did you model employees, brands, processes, pods and their relationships?**
+
 Plain JSON with `pods`, `holidays`, `procs` and `emps`. The *process* is the unit that needs coverage (brand, calendar type, minimum staff). A brand is just the group of processes with the same brand name, so no extra table is needed. Each employee has a pod and a list of process ids, so one person can work on many processes and one process can have many people. Trade-off: simple and easy to edit, but no separate brand-level settings.
 
 **2. How does your system generate a roster and check the constraints?**
-Four steps: (1) everyone starts as working, or off if leave, comp-off or closed day; (2) people with the fewest teammates are handled first; (3) each weekly off goes to the day that creates the fewest coverage gaps, then the preferred day; (4) leftover gaps are filled with backup cover. A separate validator then counts working vs required staff for every process and day. Trade-off: greedy is fast and easy to explain, but not guaranteed optimal.
+
+Four steps: (1) everyone starts as working, or off if leave, comp-off or closed day;
+(2) people with the fewest teammates are handled first;
+(3) each weekly off goes to the day that creates the fewest coverage gaps, then the preferred day;
+(4) leftover gaps are filled with backup cover. A separate validator then counts working vs required staff for every process and day. Trade-off: greedy is fast and easy to explain, but not guaranteed optimal.
 
 **3. How did you handle single-resource brands vs brands with multiple employees?**
+
 Same model for both. The difference shows in the coverage numbers: a single-employee brand has no internal backup, so any off day creates a gap, while two people sharing a process cover each other. If every person owns a different process, extra people do not help, so the system checks per process and per day.
 
 **4. What happens when an employee manages all processes for a brand but is unavailable on a required day?**
+
 Every process of that brand shows a red coverage gap on that day (for example 0/1). The system then suggests fixes: cancel a weekly off, or use a working person from another process as cover, same pod first. If nobody is available, the gap stays red for the manager.
 
 **5. How does your system handle conflicting requirements or insufficient staffing?**
+
 Mandatory rules (coverage, one off per week) are red errors. Preferences (preferred off day, long streaks) are orange warnings. Coverage always wins: a gap costs 100 points in the generator, a missed preference only 10. Nothing is hidden: unresolved gaps stay in the conflict list with the process, date and count.
 
 **6. What did you automate and what is left to humans?**
+
 Automated: weekly offs, backup cover for weekly-off gaps, validation and suggested fixes. Human-controlled: approving leaves, fixing gaps caused by leave, manual overrides and changing rules. Reason: backup choice needs judgement (skills, workload, client needs) and the manager is accountable for the final roster.
 
 **7. If the team and brand count doubled, what would you change?**
+
 Add a database, backend and login so data is saved and shared. Replace the greedy generator with a constraint solver (like OR-Tools) for better and provable results. Also cache coverage counts for speed and add approval workflows.
 
 **8. With one more week, what would you improve first?**
+
 Saving data (a small backend), because right now edits are lost on refresh. Then: automatic re-planning of the affected week after a leave, fairer distribution of offs and cover, and automated tests for the scheduler.
 
 ---
